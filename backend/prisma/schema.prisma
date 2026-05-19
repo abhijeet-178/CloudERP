@@ -1,0 +1,505 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+//////////////////////////////////////////////////////
+// ENUMS
+//////////////////////////////////////////////////////
+
+enum UserRole {
+  SUPER_ADMIN
+  TENANT_ADMIN
+  MANAGER
+  EMPLOYEE
+  VIEWER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum POStatus {
+  DRAFT
+  APPROVED
+  RECEIVED
+  CANCELLED
+}
+
+enum NotificationType {
+  EMAIL
+  SMS
+  IN_APP
+  WEBHOOK
+}
+
+//////////////////////////////////////////////////////
+// TENANT
+//////////////////////////////////////////////////////
+
+model Tenant {
+  id       String  @id @default(cuid())
+  name     String
+  domain   String? @unique
+  isActive Boolean @default(true)
+
+  users          User[]
+  departments    Department[]
+  accounts       Account[]
+  employees      Employee[]
+  vendors        Vendor[]
+  inventory      InventoryItem[]
+  projects       Project[]
+  journalEntries JournalEntry[]
+  invoices       Invoice[]
+  purchaseOrders PurchaseOrder[]
+  auditLogs      AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+//////////////////////////////////////////////////////
+// USERS & AUTH
+//////////////////////////////////////////////////////
+
+model User {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  //////////////////////////////////////////////////////
+  // BASIC AUTH
+  //////////////////////////////////////////////////////
+
+  name         String
+  email        String @unique
+  passwordHash String
+
+  role UserRole @default(EMPLOYEE)
+
+  isActive Boolean @default(true)
+
+  //////////////////////////////////////////////////////
+  // PASSWORD RESET
+  //////////////////////////////////////////////////////
+
+  resetPasswordToken  String?
+  resetPasswordExpire DateTime?
+
+  //////////////////////////////////////////////////////
+  // TWO FACTOR AUTH
+  //////////////////////////////////////////////////////
+
+  twoFactorEnabled Boolean @default(false)
+
+  twoFactorSecret String?
+
+  twoFactorCode String?
+  twoFactorCodeExpire DateTime?
+
+  //////////////////////////////////////////////////////
+  // RELATIONS
+  //////////////////////////////////////////////////////
+
+  employee Employee?
+
+  notifications Notification[]
+
+  //////////////////////////////////////////////////////
+  // TIMESTAMPS
+  //////////////////////////////////////////////////////
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+//////////////////////////////////////////////////////
+// HR MODULE
+//////////////////////////////////////////////////////
+
+model Department {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  name String
+
+  employees Employee[]
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+model Employee {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+
+  firstName String
+  lastName  String
+  phone     String?
+  salary    Float
+
+  joiningDate DateTime
+
+  managerId String?
+  manager   Employee? @relation("ManagerRelation", fields: [managerId], references: [id])
+
+  subordinates Employee[] @relation("ManagerRelation")
+
+  attendances   Attendance[]
+  leaveRequests Leave[]
+  payrolls      Payroll[]
+
+  assignedTasks Task[] @relation("EmployeeTasks")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model Attendance {
+  id String @id @default(cuid())
+
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  clockIn  DateTime
+  clockOut DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+model Leave {
+  id String @id @default(cuid())
+
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  reason    String
+  startDate DateTime
+  endDate   DateTime
+
+  status LeaveStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+model Payroll {
+  id String @id @default(cuid())
+
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  basicSalary Float
+  bonus       Float @default(0)
+  deductions  Float @default(0)
+
+  netSalary Float
+
+  paymentDate DateTime
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+//////////////////////////////////////////////////////
+// FINANCE MODULE
+//////////////////////////////////////////////////////
+
+model Account {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  accountCode String
+  accountName String
+
+  journalLines JournalLine[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, accountCode])
+  @@index([tenantId])
+}
+
+model JournalEntry {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  description String
+  entryDate   DateTime
+
+  lines JournalLine[]
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+model JournalLine {
+  id String @id @default(cuid())
+
+  journalEntryId String
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  accountId String
+  account   Account @relation(fields: [accountId], references: [id])
+
+  debit  Float @default(0)
+  credit Float @default(0)
+
+  @@index([journalEntryId])
+  @@index([accountId])
+}
+
+model Invoice {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  invoiceNo    String
+  customerName String
+
+  amount Float
+
+  status InvoiceStatus @default(DRAFT)
+
+  payments Payment[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, invoiceNo])
+  @@index([tenantId])
+}
+
+model Payment {
+  id String @id @default(cuid())
+
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  amount Float
+
+  status PaymentStatus @default(PENDING)
+
+  paidAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
+//////////////////////////////////////////////////////
+// SUPPLY CHAIN
+//////////////////////////////////////////////////////
+
+model Vendor {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  companyName String
+  email       String?
+
+  purchaseOrders PurchaseOrder[]
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+model PurchaseOrder {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  vendorId String
+  vendor   Vendor @relation(fields: [vendorId], references: [id])
+
+  poNumber    String
+  totalAmount Float
+
+  status POStatus @default(DRAFT)
+
+  items PurchaseOrderItem[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, poNumber])
+  @@index([tenantId])
+  @@index([vendorId])
+}
+
+model PurchaseOrderItem {
+  id String @id @default(cuid())
+
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  quantity  Int
+  unitPrice Float
+
+  @@index([purchaseOrderId])
+  @@index([inventoryItemId])
+}
+
+model InventoryItem {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  sku  String
+  name String
+
+  quantity     Int
+  reorderLevel Int
+
+  poItems PurchaseOrderItem[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, sku])
+  @@index([tenantId])
+}
+
+//////////////////////////////////////////////////////
+// PROJECT MANAGEMENT
+//////////////////////////////////////////////////////
+
+model Project {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  name        String
+  description String?
+
+  budget Float
+
+  tasks Task[]
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+model Task {
+  id String @id @default(cuid())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  title       String
+  description String?
+
+  assignedToId String?
+  assignedTo   Employee? @relation("EmployeeTasks", fields: [assignedToId], references: [id])
+
+  startDate DateTime
+  dueDate   DateTime
+
+  completed Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([projectId])
+  @@index([assignedToId])
+}
+
+//////////////////////////////////////////////////////
+// NOTIFICATIONS
+//////////////////////////////////////////////////////
+
+model Notification {
+  id String @id @default(cuid())
+
+  userId String
+  user   User @relation(fields: [userId], references: [id])
+
+  title   String
+  message String
+
+  type NotificationType
+
+  isRead Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+//////////////////////////////////////////////////////
+// AUDIT LOGS
+//////////////////////////////////////////////////////
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  userId String?
+
+  action   String
+  entity   String
+  entityId String
+
+  oldData Json?
+  newData Json?
+
+  ipAddress String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
