@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { signUp, login, logout, getAuthUser, forgotPassword, resetPassword } from "../controllers/auth.controller"; // Adjust path as needed
+import { createJournalEntry } from "../controllers/finance/journal.controller";
 
 const authRoutes: Router = Router();
+
 
 // Auth Endpoints
 authRoutes.post("/signup", signUp);

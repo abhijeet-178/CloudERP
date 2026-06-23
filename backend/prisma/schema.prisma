@@ -52,29 +52,79 @@ enum NotificationType {
   WEBHOOK
 }
 
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum InventoryTransactionType {
+  IN
+  OUT
+  ADJUSTMENT
+  TRANSFER
+}
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 //////////////////////////////////////////////////////
 // TENANT
 //////////////////////////////////////////////////////
 
 model Tenant {
-  id       String  @id @default(cuid())
-  name     String
-  domain   String? @unique
+  id String @id @default(cuid())
+
+  name String
+
+  domain String? @unique
+
   isActive Boolean @default(true)
 
-  users          User[]
-  departments    Department[]
-  accounts       Account[]
-  employees      Employee[]
-  vendors        Vendor[]
-  inventory      InventoryItem[]
-  projects       Project[]
+  //////////////////////////////////////////////////////
+  // RELATIONS
+  //////////////////////////////////////////////////////
+
+  users User[]
+
+  departments Department[]
+
+  accounts Account[]
+
+  employees Employee[]
+
+  vendors Vendor[]
+
+  customers Customer[]
+
+  inventory InventoryItem[]
+
+  inventoryTransactions InventoryTransaction[]
+
+  projects Project[]
+
   journalEntries JournalEntry[]
-  invoices       Invoice[]
+
+  invoices Invoice[]
+
   purchaseOrders PurchaseOrder[]
-  auditLogs      AuditLog[]
+
+  fiscalPeriods FiscalPeriod[]
+
+  auditLogs AuditLog[]
+
+  vendorBills VendorBill[]
+
+  //////////////////////////////////////////////////////
+  // TIMESTAMPS
+  //////////////////////////////////////////////////////
 
   createdAt DateTime @default(now())
+
   updatedAt DateTime @updatedAt
 }
 
@@ -86,51 +136,41 @@ model User {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
 
-  //////////////////////////////////////////////////////
-  // BASIC AUTH
-  //////////////////////////////////////////////////////
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
-  name         String
-  email        String @unique
+  name String
+
+  email String @unique
+
   passwordHash String
 
   role UserRole @default(EMPLOYEE)
 
   isActive Boolean @default(true)
 
-  //////////////////////////////////////////////////////
-  // PASSWORD RESET
-  //////////////////////////////////////////////////////
+  resetPasswordToken String?
 
-  resetPasswordToken  String?
   resetPasswordExpire DateTime?
-
-  //////////////////////////////////////////////////////
-  // TWO FACTOR AUTH
-  //////////////////////////////////////////////////////
 
   twoFactorEnabled Boolean @default(false)
 
   twoFactorSecret String?
 
   twoFactorCode String?
-  twoFactorCodeExpire DateTime?
 
-  //////////////////////////////////////////////////////
-  // RELATIONS
-  //////////////////////////////////////////////////////
+  twoFactorCodeExpire DateTime?
 
   employee Employee?
 
   notifications Notification[]
 
-  //////////////////////////////////////////////////////
-  // TIMESTAMPS
-  //////////////////////////////////////////////////////
+  auditLogs AuditLog[]
+
+  deletedAt DateTime?
 
   createdAt DateTime @default(now())
+
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
@@ -144,13 +184,16 @@ model Department {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   name String
 
   employees Employee[]
 
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId])
 }
@@ -159,33 +202,45 @@ model Employee {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   userId String? @unique
-  user   User?   @relation(fields: [userId], references: [id])
+
+  user User? @relation(fields: [userId], references: [id])
 
   departmentId String?
-  department   Department? @relation(fields: [departmentId], references: [id])
+
+  department Department? @relation(fields: [departmentId], references: [id])
 
   firstName String
-  lastName  String
-  phone     String?
-  salary    Float
+
+  lastName String
+
+  phone String?
+
+  salary Decimal @db.Decimal(18, 2)
 
   joiningDate DateTime
 
   managerId String?
-  manager   Employee? @relation("ManagerRelation", fields: [managerId], references: [id])
+
+  manager Employee? @relation("ManagerRelation", fields: [managerId], references: [id])
 
   subordinates Employee[] @relation("ManagerRelation")
 
-  attendances   Attendance[]
+  attendances Attendance[]
+
   leaveRequests Leave[]
-  payrolls      Payroll[]
+
+  payrolls Payroll[]
 
   assignedTasks Task[] @relation("EmployeeTasks")
 
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
+
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
@@ -195,9 +250,11 @@ model Attendance {
   id String @id @default(cuid())
 
   employeeId String
-  employee   Employee @relation(fields: [employeeId], references: [id])
 
-  clockIn  DateTime
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  clockIn DateTime
+
   clockOut DateTime?
 
   createdAt DateTime @default(now())
@@ -209,15 +266,20 @@ model Leave {
   id String @id @default(cuid())
 
   employeeId String
-  employee   Employee @relation(fields: [employeeId], references: [id])
 
-  reason    String
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  reason String
+
   startDate DateTime
-  endDate   DateTime
+
+  endDate DateTime
 
   status LeaveStatus @default(PENDING)
 
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([employeeId])
 }
@@ -226,17 +288,22 @@ model Payroll {
   id String @id @default(cuid())
 
   employeeId String
-  employee   Employee @relation(fields: [employeeId], references: [id])
 
-  basicSalary Float
-  bonus       Float @default(0)
-  deductions  Float @default(0)
+  employee Employee @relation(fields: [employeeId], references: [id])
 
-  netSalary Float
+  basicSalary Decimal @db.Decimal(18, 2)
+
+  bonus Decimal @default(0) @db.Decimal(18, 2)
+
+  deductions Decimal @default(0) @db.Decimal(18, 2)
+
+  netSalary Decimal @db.Decimal(18, 2)
 
   paymentDate DateTime
 
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([employeeId])
 }
@@ -249,16 +316,60 @@ model Account {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   accountCode String
+
   accountName String
+
+  accountType AccountType
+
+  parentId String?
+
+  parent Account? @relation("AccountHierarchy", fields: [parentId], references: [id])
+
+  children Account[] @relation("AccountHierarchy")
+
+  isActive Boolean @default(true)
+
+  isSystem Boolean @default(false)
 
   journalLines JournalLine[]
 
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
 
+  updatedAt DateTime @updatedAt
+
   @@unique([tenantId, accountCode])
+  @@index([tenantId])
+}
+
+model FiscalPeriod {
+  id String @id @default(cuid())
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  month Int
+
+  year Int
+
+  startDate DateTime
+
+  endDate DateTime
+
+  isClosed Boolean @default(false)
+
+  journalEntries JournalEntry[]
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
   @@index([tenantId])
 }
 
@@ -266,15 +377,32 @@ model JournalEntry {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  referenceNo String
 
   description String
-  entryDate   DateTime
+
+  entryDate DateTime
+
+  currency String @default("INR")
+
+  isPosted Boolean @default(false)
+
+  fiscalPeriodId String?
+
+  fiscalPeriod FiscalPeriod? @relation(fields: [fiscalPeriodId], references: [id])
 
   lines JournalLine[]
 
+  payments Payment[]
+
   createdAt DateTime @default(now())
 
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, referenceNo])
   @@index([tenantId])
 }
 
@@ -282,52 +410,112 @@ model JournalLine {
   id String @id @default(cuid())
 
   journalEntryId String
-  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id])
 
   accountId String
-  account   Account @relation(fields: [accountId], references: [id])
 
-  debit  Float @default(0)
-  credit Float @default(0)
+  account Account @relation(fields: [accountId], references: [id])
+
+  debit Decimal @db.Decimal(18, 2)
+
+  credit Decimal @db.Decimal(18, 2)
+
+  description String?
+
+  createdAt DateTime @default(now())
 
   @@index([journalEntryId])
   @@index([accountId])
+}
+
+//////////////////////////////////////////////////////
+// CUSTOMER & INVOICING
+//////////////////////////////////////////////////////
+
+model Customer {
+  id String @id @default(cuid())
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  customerCode String
+
+  name String
+
+  email String?
+
+  phone String?
+
+  address String?
+
+  invoices Invoice[]
+
+  deletedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, customerCode])
+  @@index([tenantId])
 }
 
 model Invoice {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
 
-  invoiceNo    String
-  customerName String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
-  amount Float
+  customerId String
+
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  invoiceNo String
+
+  amount Decimal @db.Decimal(18, 2)
 
   status InvoiceStatus @default(DRAFT)
 
   payments Payment[]
 
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@unique([tenantId, invoiceNo])
   @@index([tenantId])
+  @@index([customerId])
 }
 
 model Payment {
   id String @id @default(cuid())
 
   invoiceId String
-  invoice   Invoice @relation(fields: [invoiceId], references: [id])
 
-  amount Float
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  amount Decimal @db.Decimal(18, 2)
+
+  paymentMethod String
+
+  transactionRef String?
 
   status PaymentStatus @default(PENDING)
 
   paidAt DateTime?
 
+  journalEntryId String?
+
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id])
+
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([invoiceId])
 }
@@ -340,38 +528,103 @@ model Vendor {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   companyName String
-  email       String?
+
+  email String?
 
   purchaseOrders PurchaseOrder[]
 
+  bills VendorBill[]
+
+  deletedAt DateTime?
+
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId])
 }
 
-model PurchaseOrder {
+model VendorBill {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   vendorId String
-  vendor   Vendor @relation(fields: [vendorId], references: [id])
 
-  poNumber    String
-  totalAmount Float
+  vendor Vendor @relation(fields: [vendorId], references: [id])
 
-  status POStatus @default(DRAFT)
+  billNumber String
 
-  items PurchaseOrderItem[]
+  amount Decimal @db.Decimal(18, 2)
+
+  dueDate DateTime
+
+  status InvoiceStatus @default(PENDING)
 
   createdAt DateTime @default(now())
 
-  @@unique([tenantId, poNumber])
+  updatedAt DateTime @updatedAt
+
   @@index([tenantId])
+  @@index([vendorId])
+}
+
+model PurchaseOrder {
+
+  id String @id @default(cuid())
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  vendorId String
+
+  vendor Vendor @relation(fields: [vendorId], references: [id])
+
+  poNumber String
+
+  totalAmount Decimal @db.Decimal(18,2)
+
+  //////////////////////////////////////////////////////
+  // APPROVAL
+  //////////////////////////////////////////////////////
+
+  approvalStatus ApprovalStatus @default(PENDING)
+
+  approvedBy String?
+
+  approvedAt DateTime?
+
+  //////////////////////////////////////////////////////
+  // STATUS
+  //////////////////////////////////////////////////////
+
+  status POStatus @default(DRAFT)
+
+  //////////////////////////////////////////////////////
+  // RELATIONS
+  //////////////////////////////////////////////////////
+
+  items PurchaseOrderItem[]
+
+  //////////////////////////////////////////////////////
+  // TIMESTAMPS
+  //////////////////////////////////////////////////////
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, poNumber])
+
+  @@index([tenantId])
+
   @@index([vendorId])
 }
 
@@ -379,13 +632,16 @@ model PurchaseOrderItem {
   id String @id @default(cuid())
 
   purchaseOrderId String
-  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
 
   inventoryItemId String
-  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
 
-  quantity  Int
-  unitPrice Float
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  quantity Int
+
+  unitPrice Decimal @db.Decimal(18, 2)
 
   @@index([purchaseOrderId])
   @@index([inventoryItemId])
@@ -395,20 +651,54 @@ model InventoryItem {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
 
-  sku  String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  sku String
+
   name String
 
-  quantity     Int
+  quantity Int
+
   reorderLevel Int
 
   poItems PurchaseOrderItem[]
 
+  transactions InventoryTransaction[]
+
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@unique([tenantId, sku])
   @@index([tenantId])
+}
+
+model InventoryTransaction {
+  id String @id @default(cuid())
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  inventoryItemId String
+
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  type InventoryTransactionType
+
+  quantity Int
+
+  referenceNo String?
+
+  remarks String?
+
+  createdBy String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([inventoryItemId])
 }
 
 //////////////////////////////////////////////////////
@@ -419,16 +709,20 @@ model Project {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
 
-  name        String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  name String
+
   description String?
 
-  budget Float
+  budget Decimal @db.Decimal(18, 2)
 
   tasks Task[]
 
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId])
 }
@@ -437,20 +731,26 @@ model Task {
   id String @id @default(cuid())
 
   projectId String
-  project   Project @relation(fields: [projectId], references: [id])
 
-  title       String
+  project Project @relation(fields: [projectId], references: [id])
+
+  title String
+
   description String?
 
   assignedToId String?
-  assignedTo   Employee? @relation("EmployeeTasks", fields: [assignedToId], references: [id])
+
+  assignedTo Employee? @relation("EmployeeTasks", fields: [assignedToId], references: [id])
 
   startDate DateTime
-  dueDate   DateTime
+
+  dueDate DateTime
 
   completed Boolean @default(false)
 
   createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
 
   @@index([projectId])
   @@index([assignedToId])
@@ -461,17 +761,42 @@ model Task {
 //////////////////////////////////////////////////////
 
 model Notification {
+
   id String @id @default(cuid())
 
   userId String
-  user   User @relation(fields: [userId], references: [id])
 
-  title   String
+  user User @relation(fields: [userId], references: [id])
+
+  //////////////////////////////////////////////////////
+  // CONTENT
+  //////////////////////////////////////////////////////
+
+  title String
+
   message String
 
   type NotificationType
 
+  //////////////////////////////////////////////////////
+  // STATUS
+  //////////////////////////////////////////////////////
+
   isRead Boolean @default(false)
+
+  //////////////////////////////////////////////////////
+  // EXTRA DATA
+  //////////////////////////////////////////////////////
+
+  entityType String?
+
+  entityId String?
+
+  actionUrl String?
+
+  //////////////////////////////////////////////////////
+  // TIMESTAMPS
+  //////////////////////////////////////////////////////
 
   createdAt DateTime @default(now())
 
@@ -486,15 +811,21 @@ model AuditLog {
   id String @id @default(cuid())
 
   tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
 
   userId String?
 
-  action   String
-  entity   String
+  user User? @relation(fields: [userId], references: [id])
+
+  action String
+
+  entity String
+
   entityId String
 
   oldData Json?
+
   newData Json?
 
   ipAddress String?
@@ -502,4 +833,5 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([tenantId])
+  @@index([userId])
 }
